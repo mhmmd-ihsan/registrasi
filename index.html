@@ -9,49 +9,60 @@ video{flex:1;min-height:0;width:100%;object-fit:contain}p{text-align:center;marg
 nav{display:flex;justify-content:space-around;align-items:center;padding:14px}
 button,label{background:#222;color:#fff;border:0;border-radius:12px;padding:12px 16px;font:inherit}
 #jepret{width:72px;height:72px;border-radius:50%;background:#fff;border:5px solid #f5b924}#flash.nyala{background:#f5b924;color:#000}
+#tutup{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:1}
+#nav1{display:grid;grid-template-columns:1fr auto 1fr;justify-items:center;padding-bottom:24px}
 </style></head><body>
 <iframe id="app"></iframe>
 <div id="bantu"><a id="langsung" target="_blank">Tidak bisa masuk? Buka langsung, izinkan, lalu muat ulang</a></div>
 <div id="kamera" hidden><p id="hint"></p><video autoplay playsinline muted></video>
-<nav><label>Galeri<input type="file" accept="image/*" hidden></label><button id="jepret" aria-label="Ambil foto"></button><button id="flash" hidden>Flash</button><button id="tutup">Tutup</button></nav></div>
+<nav id="nav1"><label>Galeri<input type="file" accept="image/*" hidden></label><button id="jepret" aria-label="Ambil foto"></button><button id="flash">Flash</button></nav>
+<button id="tutup">Tutup</button></div>
 <script>
 // GANTI dengan URL web app Anda (yang berakhiran /exec)
 const EXEC = 'https://script.google.com/macros/s/AKfycbyZ_uCig-3aO6Axl328SnBKgFLsqf0Z0mRZv6djjQ5jvrYz32bwGY24ngSZDZuOWoiZ/exec';
 const $ = id => document.getElementById(id), video = document.querySelector('video');
-let app, asal, aliran, nyala = false, buka = 0;
+let app, asal, aliran, nyala = false, buka = 0, teks = '';
 $('app').src = $('langsung').href = EXEC;
 
 function matikan() { buka++; if (aliran) aliran.getTracks().forEach(t => t.stop()); aliran = null; $('kamera').hidden = true; }
 async function hidupkan(petunjuk) {
-  matikan(); const ini = buka;
+  matikan(); const ini = buka; teks = petunjuk;
   $('kamera').hidden = false; $('hint').textContent = petunjuk;
-  $('flash').hidden = true; $('flash').className = ''; nyala = false;
+  $('flash').className = ''; nyala = false;
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (ini !== buka) return s.getTracks().forEach(t => t.stop());
     aliran = video.srcObject = s;
-    // Sebagian HP baru melaporkan kemampuan flash sesaat setelah kamera hidup
-    setTimeout(() => { const t = s.getVideoTracks()[0]; $('flash').hidden = !(t.getCapabilities && t.getCapabilities().torch); }, 600);
+    s.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   } catch (e) { $('hint').textContent = 'Kamera tidak bisa dibuka. Izinkan kamera atau pakai Galeri.'; }
 }
 function kirim(sumber, l, t) {
   const s = Math.min(1, 2000 / Math.max(l, t)), c = document.createElement('canvas');
   c.width = l * s; c.height = t * s; c.getContext('2d').drawImage(sumber, 0, 0, c.width, c.height);
   matikan();
-  app.postMessage({ hst: 'foto', gambar: c.toDataURL('image/jpeg', .85).split(',')[1] }, asal);
+  app.postMessage({ hst: 'foto', gambar: c.toDataURL('image/jpeg', .92).split(',')[1] }, asal);
 }
-$('jepret').onclick = () => { if (aliran && video.videoWidth) kirim(video, video.videoWidth, video.videoHeight); };
+function dariBerkas(berkas) {
+  const img = new Image();
+  img.onload = () => { kirim(img, img.width, img.height); URL.revokeObjectURL(img.src); };
+  img.src = URL.createObjectURL(berkas);
+}
+// takePhoto memakai resolusi foto penuh, jauh lebih tajam daripada cuplikan video
+$('jepret').onclick = async () => {
+  if (!aliran || !video.videoWidth) return;
+  $('jepret').disabled = true; $('hint').textContent = 'Tahan, sedang memotret…';
+  try { dariBerkas(await new ImageCapture(aliran.getVideoTracks()[0]).takePhoto()); }
+  catch (e) { kirim(video, video.videoWidth, video.videoHeight); }
+  $('jepret').disabled = false;
+};
 $('flash').onclick = async () => {
+  const t = aliran && aliran.getVideoTracks()[0];
+  if (!t || !(t.getCapabilities && t.getCapabilities().torch)) return $('hint').textContent = 'Flash tidak tersedia di HP atau browser ini';
   try { await aliran.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !nyala }] }); nyala = !nyala; $('flash').className = nyala ? 'nyala' : ''; }
   catch (e) { $('hint').textContent = 'Flash tidak bisa dinyalakan di HP ini'; }
 };
 $('tutup').onclick = matikan;
-document.querySelector('input').onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  const img = new Image();
-  img.onload = () => { kirim(img, img.width, img.height); URL.revokeObjectURL(img.src); e.target.value = ''; };
-  img.src = URL.createObjectURL(f);
-};
+document.querySelector('input').onchange = e => { if (e.target.files[0]) dariBerkas(e.target.files[0]); e.target.value = ''; };
 // Hanya terima pesan dari aplikasi di dalam bingkai ini
 function dariBingkai(w) {
   for (let i = 0; i < 5 && w; i++, w = w.parent) { if (w === $('app').contentWindow) return true; if (w === w.parent) break; }
